@@ -2509,7 +2509,10 @@ open class MainActivity : AppCompatActivity() {
         // (camera.decoupledEncoderLane) — the native-AVM reverse-camera
         // starvation fix. Legacy camera mode only; applied at the next
         // camera restart. Default false = shipped zero-copy behaviour.
-        val decoupledEncoderLaneEnabled: Boolean
+        val decoupledEncoderLaneEnabled: Boolean,
+        // BMM 摄像头枚举表文本（tag → id，来自 vehicle.config.cam_sort）。
+        // null = 车机无该属性或解析失败，对话框不展示。
+        val enumerationText: String? = null
     )
 
     /**
@@ -2618,7 +2621,35 @@ open class MainActivity : AppCompatActivity() {
 
             val cameraMode = config.optString("cameraMode", "default")
                 .lowercase(java.util.Locale.US)
-                .let { if (it == "dilink4" || it == "dilink5") it else "default" }
+                .let {
+                    if (it == "dilink4" || it == "dilink5" || it == "dilink5-cn") it
+                    else "default"
+                }
+
+            // BMM 摄像头枚举表（vehicle.config.cam_sort）：tag → id 一行一个，
+            // 用户据此结合预览画面自行映射角色。缺省/解析失败则不展示。
+            val enumerationText = config.optJSONObject("cameraEnumeration")
+                ?.let { enumJson ->
+                    val entries = enumJson.optJSONArray("entries")
+                    if (entries != null && entries.length() > 0) {
+                        val sb = StringBuilder(
+                            getString(R.string.camera_enumeration_label))
+                        sb.append(":\n")
+                        for (i in 0 until entries.length()) {
+                            val entry = entries.optJSONObject(i) ?: continue
+                            sb.append("  ")
+                                .append(entry.optString("tag"))
+                                .append(" → id ")
+                                .append(entry.optInt("id", -1))
+                                .append('\n')
+                        }
+                        val raw = enumJson.optString("camSort", "")
+                        if (raw.isNotEmpty()) sb.append("  raw: ").append(raw)
+                        sb.toString()
+                    } else {
+                        null
+                    }
+                }
 
             // OEM Dashcam state lives in the same camera.* UCM section but is
             // not (yet) merged into /api/surveillance/config. Read it directly
@@ -2653,7 +2684,8 @@ open class MainActivity : AppCompatActivity() {
                 oemDashcamCameraId = oemDashcamCameraId,
                 oemDashcamManualOverride = oemDashcamManualOverride,
                 concurrentAvmProbeEnabled = concurrentAvmProbeEnabled,
-                decoupledEncoderLaneEnabled = decoupledEncoderLaneEnabled
+                decoupledEncoderLaneEnabled = decoupledEncoderLaneEnabled,
+                enumerationText = enumerationText
             )
         } catch (e: Exception) {
             logsViewModel.error("Camera", "Failed to load camera mapping state: ${e.message}")
@@ -2695,6 +2727,14 @@ open class MainActivity : AppCompatActivity() {
         val concurrentProbeSwitch = dialogView.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swConcurrentAvmProbe)
         val decoupledLaneSwitch = dialogView.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.swDecoupledEncoderLane)
         summaryView.text = state.summary
+
+        val enumerationView = dialogView.findViewById<TextView>(R.id.tvCameraEnumeration)
+        if (state.enumerationText.isNullOrEmpty()) {
+            enumerationView.visibility = View.GONE
+        } else {
+            enumerationView.text = state.enumerationText
+            enumerationView.visibility = View.VISIBLE
+        }
 
         val roleAdapter = android.widget.ArrayAdapter(
             this,
@@ -3098,12 +3138,14 @@ open class MainActivity : AppCompatActivity() {
         val initialModeRadioId = when (state.cameraMode) {
             "dilink4" -> R.id.rbCameraModeDilink4
             "dilink5" -> R.id.rbCameraModeDilink5
+            "dilink5-cn" -> R.id.rbCameraModeDilink5Cn
             else -> R.id.rbCameraModeDefault
         }
         cameraModeGroup.check(initialModeRadioId)
         currentCameraModeView.text = when (state.cameraMode) {
             "dilink4" -> getString(R.string.camera_mode_current_dilink4)
             "dilink5" -> getString(R.string.camera_mode_current_dilink5)
+            "dilink5-cn" -> getString(R.string.camera_mode_current_dilink5_cn)
             else -> getString(R.string.camera_mode_current_default)
         }
 
@@ -3190,6 +3232,7 @@ open class MainActivity : AppCompatActivity() {
             val selectedMode = when (cameraModeGroup.checkedRadioButtonId) {
                 R.id.rbCameraModeDilink4 -> "dilink4"
                 R.id.rbCameraModeDilink5 -> "dilink5"
+                R.id.rbCameraModeDilink5Cn -> "dilink5-cn"
                 else -> "default"
             }
             // No-op when the user re-applies the already-saved mode — saves a
@@ -3211,6 +3254,7 @@ open class MainActivity : AppCompatActivity() {
                     currentCameraModeView.text = when (selectedMode) {
                         "dilink4" -> getString(R.string.camera_mode_current_dilink4)
                         "dilink5" -> getString(R.string.camera_mode_current_dilink5)
+                        "dilink5-cn" -> getString(R.string.camera_mode_current_dilink5_cn)
                         else -> getString(R.string.camera_mode_current_default)
                     }
                     Toast.makeText(

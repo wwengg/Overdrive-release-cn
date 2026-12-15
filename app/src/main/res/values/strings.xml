@@ -157,9 +157,12 @@
     <string name="camera_mode_option_default">Default — works on Seal, Atto, Dolphin (most cars)</string>
     <string name="camera_mode_option_dilink4">DiLink 4 — newer Han / Tang variants</string>
     <string name="camera_mode_option_dilink5">DiLink 5 — Sealion 7 / SA8155P</string>
+    <string name="camera_mode_option_dilink5_cn">DiLink 5 CN — domestic units keeping AVMCamera (same path as Default)</string>
     <string name="camera_mode_current_default">Current: Default</string>
     <string name="camera_mode_current_dilink4">Current: DiLink 4</string>
     <string name="camera_mode_current_dilink5">Current: DiLink 5</string>
+    <string name="camera_mode_current_dilink5_cn">Current: DiLink 5 CN</string>
+    <string name="camera_enumeration_label">Camera enumeration (vehicle.config.cam_sort)</string>
     <string name="camera_mode_save">Apply &amp; restart</string>
     <string name="camera_mode_hint">Changing the mode restarts the camera daemon. If video looks wrong (squished, missing quadrants, red overlay), try the other mode.</string>
 

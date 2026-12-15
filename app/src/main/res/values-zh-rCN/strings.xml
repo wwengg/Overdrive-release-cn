@@ -1406,7 +1406,10 @@
     <string name="overlay_recording_mode_failed">切换录像模式失败</string>
     <string name="overlay_recording_mode_failed_fmt">切换录像模式失败: %1$s</string>
     <string name="camera_mode_option_dilink5">DiLink 5 — 海狮 07 / SA8155P</string>
+    <string name="camera_mode_option_dilink5_cn">DiLink 5 国内版 — 保留 AVMCamera 架构（取流与默认一致）</string>
     <string name="camera_mode_current_dilink5">当前模式: DiLink 5</string>
+    <string name="camera_mode_current_dilink5_cn">当前模式: DiLink 5 国内版</string>
+    <string name="camera_enumeration_label">摄像头枚举表（vehicle.config.cam_sort）</string>
     <string name="camera_dilink5_mapping_title">DiLink 5 摄像头映射顺序</string>
     <string name="camera_dilink5_mapping_subtitle">物理摄像头 ID 顺序依次为：前、右、后、左。除非画面预览证实本车采用其他映射，否则请保持“自动”。</string>
     <string name="camera_dilink5_mapping_current_auto">当前: 自动 / 车型默认</string>

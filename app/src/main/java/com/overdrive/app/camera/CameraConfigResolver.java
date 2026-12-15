@@ -428,6 +428,44 @@ public final class CameraConfigResolver {
         putSafely(out, "cameraRoleMappings", resolved.roleMappingsToJson());
         putSafely(out, "cameraPanoramicSlices", resolved.panoramicSlicesToJson());
         putSafely(out, "cameraPreviewCandidates", buildPreviewCandidates(resolved));
+        putSafely(out, "cameraEnumeration", buildCameraEnumerationJson());
+        return out;
+    }
+
+    /**
+     * 车机 BMM 摄像头枚举表（纯静态信息，不触碰摄像头 HAL）。
+     * tag→id 映射来自系统属性 {@code vehicle.config.cam_sort}
+     * （格式 {@code tag:id;tag:id;...}，tag 在表中的顺序即 BMM 通道号），
+     * 诊断摄像头映射对话框据此列出各 id 对应的物理摄像头，供用户看画面后自行映射。
+     */
+    private static JSONObject buildCameraEnumerationJson() {
+        JSONObject out = new JSONObject();
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            String camSort = (String) sp.getMethod("get", String.class)
+                    .invoke(null, "vehicle.config.cam_sort");
+            putSafely(out, "source", "vehicle.config.cam_sort");
+            putSafely(out, "camSort", camSort == null ? "" : camSort.trim());
+            org.json.JSONArray entries = new org.json.JSONArray();
+            if (camSort != null && !camSort.trim().isEmpty()) {
+                for (String pair : camSort.split(";")) {
+                    String p = pair.trim();
+                    int sep = p.indexOf(':');
+                    if (sep <= 0) continue;
+                    try {
+                        JSONObject entry = new JSONObject();
+                        entry.put("tag", p.substring(0, sep).trim());
+                        entry.put("id", Integer.parseInt(p.substring(sep + 1).trim()));
+                        entries.put(entry);
+                    } catch (NumberFormatException malformed) {
+                        // 跳过解析不了的段
+                    }
+                }
+            }
+            putSafely(out, "entries", entries);
+        } catch (Throwable t) {
+            putSafely(out, "error", String.valueOf(t.getMessage()));
+        }
         return out;
     }
 

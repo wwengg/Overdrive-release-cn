@@ -2359,9 +2359,10 @@ public class SurveillanceApiHandler {
                     .toLowerCase(java.util.Locale.US);
                 if (!"default".equals(mode)
                         && !"dilink4".equals(mode)
-                        && !"dilink5".equals(mode)) {
+                        && !"dilink5".equals(mode)
+                        && !"dilink5-cn".equals(mode)) {
                     HttpResponse.sendJsonError(out,
-                        "cameraMode must be 'default', 'dilink4', or 'dilink5', got '"
+                        "cameraMode must be 'default', 'dilink4', 'dilink5', or 'dilink5-cn', got '"
                             + mode + "'");
                     return;
                 }

@@ -3180,7 +3180,9 @@ object UnifiedConfigManager {
     fun resolveOemDashcamId(): Int {
         val camera = loadConfig().optJSONObject("camera") ?: return -1
         val mode = camera.optString("cameraMode", "")
-        if (mode.contains("dilink5", ignoreCase = true)
+        // 精确比较：dilink5-cn 是国内 DiLink 5 标记档（AVMCamera 架构），
+        // 走 default 语义，原厂记录仪镜像照常可用；contains 会把 -cn 后缀误判。
+        if (mode.equals("dilink5", ignoreCase = true)
                 || com.overdrive.app.camera.dilink5.DiLink5QCarCamBackend.isSupported()
                 || com.overdrive.app.camera.dilink5.DiLink5Platform.isSelected()) {
             return -1

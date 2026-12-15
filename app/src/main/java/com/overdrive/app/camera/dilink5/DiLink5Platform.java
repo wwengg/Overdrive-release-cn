@@ -18,6 +18,9 @@ public final class DiLink5Platform {
     private static final String MODE_DILINK5 = "dilink5";
     private static final String MODE_DEFAULT = "default";
     private static final String MODE_DILINK4 = "dilink4";
+    /** 国内 DiLink 5（SM7325 等，保留 AVMCamera/bmm 架构）。纯标记档：
+     *  摄像头行为与 default 完全一致，仅用于标识车型与挂后续国内特有调优。 */
+    private static final String MODE_DILINK5_CN = "dilink5-cn";
     private static final String ACTIVE_MODE_PATH =
             "/data/local/tmp/overdrive_active_vehicle_mode";
     private static final String PENDING_MODE_PATH =
@@ -244,7 +247,8 @@ public final class DiLink5Platform {
 
         /** Legacy vehicle HAL / Bluetooth API is only available outside DiLink 5 mode. */
         public boolean supportsLegacyVehicleApi() {
-            return MODE_DEFAULT.equals(mode) || MODE_DILINK4.equals(mode);
+            return MODE_DEFAULT.equals(mode) || MODE_DILINK4.equals(mode)
+                    || MODE_DILINK5_CN.equals(mode);
         }
 
         public boolean matches(ActiveModeSnapshot other) {
@@ -463,7 +467,8 @@ public final class DiLink5Platform {
         String normalized = mode.trim().toLowerCase(java.util.Locale.US);
         if (MODE_DEFAULT.equals(normalized)
                 || MODE_DILINK4.equals(normalized)
-                || MODE_DILINK5.equals(normalized)) {
+                || MODE_DILINK5.equals(normalized)
+                || MODE_DILINK5_CN.equals(normalized)) {
             return normalized;
         }
         return null;
