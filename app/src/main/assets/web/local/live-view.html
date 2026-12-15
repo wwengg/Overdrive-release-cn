@@ -119,6 +119,7 @@
                                 <video id="hw_player" autoplay muted playsinline></video>
                                 <div id="sw_container"></div>
                                 <canvas id="sota_canvas"></canvas>
+                                <img id="cabinSnapshot" class="cabin-snapshot" style="display:none;" alt="">
                                 <div class="video-idle-state" id="videoIdleState">
                                     <div class="idle-icon">
                                         <svg class="idle-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -224,6 +225,14 @@
                                         <div class="hotspot-pulse"></div>
                                         <div class="hotspot-ring"></div>
                                         <span class="hotspot-label" data-i18n="stream.hotspot_all">全部</span>
+                                    </div>
+                                    <!-- 车内摄像头（座舱视角）：快照轮询诊断直连预览通道
+                                         （/api/surveillance/camera-preview?kind=direct），
+                                         不走 GL 推流管线；id 跟随诊断里的 cabin 角色映射。 -->
+                                    <div class="cam-hotspot" data-cam="cabin" onclick="BYD.stream.selectCabin()">
+                                        <div class="hotspot-pulse"></div>
+                                        <div class="hotspot-ring"></div>
+                                        <span class="hotspot-label" data-i18n="stream.hotspot_cabin">车内</span>
                                     </div>
                                 </div>
                             </div>
@@ -796,6 +805,17 @@
         .cam-hotspot[data-cam="4"] { top: 50%; left: -20px; transform: translateY(-50%); }
         .cam-hotspot[data-cam="2"] { top: 50%; right: -20px; transform: translateY(-50%); }
         .cam-hotspot.cam-all { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+        /* 车内摄像头（座舱视角）— 中心偏下，避开"全部" */
+        .cam-hotspot[data-cam="cabin"] { top: 66%; left: 50%; transform: translateX(-50%); }
+        /* 车内快照图层：覆盖在播放器图层之上，仅 selectCabin 轮询时显示 */
+        .cabin-snapshot {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            object-fit: contain;
+            background: #000;
+            z-index: 5;
+        }
         /* OEM Dashcam pill — sits on the hood, just below the FRONT
            hotspot (top:-8px) and offset right of centre so the DVR ring
            and FRONT ring read as two distinct sensors. The "DVR" label
@@ -1768,6 +1788,8 @@
         BYD.stream.selectCamera = async function(mode) {
             // Invalidate every older route response, including a DVR
             // first-frame poll. A newer non-DVR click must always win.
+            // Also kill any cabin snapshot poll — numeric views own the stage.
+            this.stopCabinSnapshot(true);
             const selectionToken = (this._viewSelectionToken || 0) + 1;
             this._viewSelectionToken = selectionToken;
             this._viewPollToken = (this._viewPollToken || 0) + 1;
@@ -2134,6 +2156,140 @@
             return true;
         };
         
+        // ===== 车内摄像头快照轮询（方案 A）=====
+        // 复用诊断"摄像头映射"对话框的直连预览通道
+        // （/api/surveillance/camera-preview?kind=direct&cameraId=N），
+        // 约 1.5 秒一帧 JPEG，不进 GL 推流管线、不与全景录像争抢句柄
+        // （CameraPreviewHelper 会避开被全景占用的 pano id）。
+        // id 跟随诊断 cabin 角色映射，未映射时缺省 1。
+        BYD.stream.stopCabinSnapshot = function (hideUi) {
+            this._cabinToken = (this._cabinToken || 0) + 1;
+            this._cabinPolling = false;
+            if (this._cabinTimer) {
+                clearTimeout(this._cabinTimer);
+                this._cabinTimer = null;
+            }
+            if (hideUi) {
+                const img = document.getElementById('cabinSnapshot');
+                if (img) {
+                    img.style.display = 'none';
+                    if (img._cabinUrl) {
+                        URL.revokeObjectURL(img._cabinUrl);
+                        img._cabinUrl = null;
+                    }
+                }
+            }
+        };
+
+        BYD.stream.selectCabin = async function () {
+            const hotspot = document.querySelector('.cam-hotspot[data-cam="cabin"]');
+            if (!hotspot) return;
+            const wasActive = hotspot.classList.contains('active');
+
+            // 停掉数字视图流与旧轮询（含 UI 层），保证舞台归我们管
+            this.stopStream();
+            this.currentViewMode = -1;
+            this._requestStreamDisable((this._viewSelectionToken || 0) + 1).catch(function () {});
+            this.stopCabinSnapshot(true);
+
+            // 再点一次 = 关闭（与数字视图的 toggle 语义一致）
+            if (wasActive) {
+                document.querySelectorAll('.cam-hotspot').forEach(function (el) {
+                    el.classList.remove('active');
+                });
+                const labelEl = document.getElementById('currentCameraLabel');
+                if (labelEl) labelEl.textContent = BYD.i18n.t('pip.select_camera');
+                const overlayEl = document.getElementById('cameraLabelOverlay');
+                if (overlayEl) overlayEl.style.display = 'none';
+                this.setStagePhase('idle');
+                this.updateConnectionStatus('idle');
+                return;
+            }
+
+            const token = (this._cabinToken || 0) + 1;
+            this._cabinToken = token;
+            const self = this;
+            const isCurrent = function () { return self._cabinToken === token; };
+
+            document.querySelectorAll('.cam-hotspot').forEach(function (el) {
+                el.classList.toggle('active', el === hotspot);
+            });
+            this._cabinPolling = true;
+
+            const labelEl = document.getElementById('currentCameraLabel');
+            if (labelEl) labelEl.textContent = BYD.i18n.t('pip.title_cabin_camera');
+            const overlayEl = document.getElementById('cameraLabelOverlay');
+            if (overlayEl) overlayEl.style.display = 'block';
+
+            const img = document.getElementById('cabinSnapshot');
+            this.setStagePhase('busy', BYD.i18n.t('pip.connecting'));
+            this.updateConnectionStatus('connecting');
+
+            // cabin 角色映射的 direct id；未映射/读取失败按 1（ims 车内）
+            let cabinId = 1;
+            try {
+                const res = await fetch('/api/surveillance/config',
+                    { credentials: 'same-origin' });
+                if (res.ok) {
+                    const data = await res.json();
+                    const ref = data && data.config && data.config.cameraRoleMappings
+                        && data.config.cameraRoleMappings.cabin;
+                    if (ref && ref.kind === 'direct'
+                            && typeof ref.cameraId === 'number'
+                            && ref.cameraId >= 0) {
+                        cabinId = ref.cameraId;
+                    }
+                }
+            } catch (e) { /* 缺省 1 */ }
+
+            const previewUrl = '/api/surveillance/camera-preview?kind=direct'
+                + '&cameraId=' + cabinId + '&width=1280&height=960';
+
+            const poll = async function () {
+                if (!isCurrent()) return;
+                if (document.hidden) {
+                    self._cabinTimer = setTimeout(poll, 2500);
+                    return;
+                }
+                let res = null;
+                try {
+                    res = await fetch(previewUrl, { credentials: 'same-origin' });
+                } catch (e) {
+                    if (!isCurrent()) return;
+                    self._cabinTimer = setTimeout(poll, 4000);
+                    return;
+                }
+                if (!isCurrent()) return;
+                if (res.ok) {
+                    try {
+                        const blob = await res.blob();
+                        if (!isCurrent()) return;
+                        const url = URL.createObjectURL(blob);
+                        const old = img._cabinUrl;
+                        img.src = url;
+                        img._cabinUrl = url;
+                        img.style.display = 'block';
+                        if (old) URL.revokeObjectURL(old);
+                        self.setStagePhase('live');
+                        self.updateConnectionStatus('live');
+                        self._cabinTimer = setTimeout(poll, 1500);
+                    } catch (e2) {
+                        self._cabinTimer = setTimeout(poll, 4000);
+                    }
+                } else if (res.status === 503) {
+                    // 预览单飞冷启动/被诊断对话框占用：按 Retry-After 退避
+                    const ra = parseInt(res.headers.get('Retry-After'), 10);
+                    const wait = (isFinite(ra) && ra > 0 ? ra * 1000 : 3000);
+                    self._cabinTimer = setTimeout(poll, Math.min(wait, 8000));
+                } else {
+                    self.setStagePhase('error',
+                        BYD.i18n.t('stream.cabin_unavailable'));
+                    self._cabinTimer = setTimeout(poll, 4000);
+                }
+            };
+            poll();
+        };
+
         /**
          * Drives the centred overlay on the video stage: 'idle', 'busy',
          * 'error', or 'live' (hidden). Call only on selection and terminal
