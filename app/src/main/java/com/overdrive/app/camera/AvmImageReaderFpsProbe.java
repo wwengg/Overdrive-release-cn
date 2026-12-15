@@ -124,17 +124,34 @@ public final class AvmImageReaderFpsProbe {
         Surface readerSurface = null;
         FrameCounter counter = new FrameCounter();
         try {
-            // ── 1. Open camera (constructor path) ────────────────────────────
-            Constructor<?> ctor = avmClass.getDeclaredConstructor(int.class);
-            ctor.setAccessible(true);
-            cameraObj = ctor.newInstance(CAMERA_ID);
-            Method mOpen = avmClass.getDeclaredMethod("open");
-            mOpen.setAccessible(true);
-            Object openResult = mOpen.invoke(cameraObj);
-            if (!(openResult instanceof Boolean) || !(Boolean) openResult) {
-                logger.error("AVMCamera.open(" + CAMERA_ID
-                    + ") returned " + openResult + " — aborting");
-                return;
+            // ── 1. Open camera (constructor path, then static factory) ───────
+            Method mOpen = null;
+            try {
+                Constructor<?> ctor = avmClass.getDeclaredConstructor(int.class);
+                ctor.setAccessible(true);
+                cameraObj = ctor.newInstance(CAMERA_ID);
+                mOpen = avmClass.getDeclaredMethod("open");
+                mOpen.setAccessible(true);
+            } catch (NoSuchMethodException e) {
+                // 豹5 等固件移除了 int 构造器，只有静态工厂 open(int)
+                cameraObj = null;
+                Method mStaticOpen = avmClass.getDeclaredMethod("open", int.class);
+                mStaticOpen.setAccessible(true);
+                cameraObj = mStaticOpen.invoke(null, CAMERA_ID);
+                if (cameraObj == null) {
+                    logger.error("AVMCamera.open(" + CAMERA_ID
+                        + ") factory returned null — aborting");
+                    return;
+                }
+                logger.info("Camera opened via static factory (id=" + CAMERA_ID + ")");
+            }
+            if (mOpen != null) {
+                Object openResult = mOpen.invoke(cameraObj);
+                if (!(openResult instanceof Boolean) || !(Boolean) openResult) {
+                    logger.error("AVMCamera.open(" + CAMERA_ID
+                        + ") returned " + openResult + " — aborting");
+                    return;
+                }
             }
             logger.info("Camera opened (id=" + CAMERA_ID + ")");
 

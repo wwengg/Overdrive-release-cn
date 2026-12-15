@@ -4429,18 +4429,8 @@ public class PanoramicCameraGpu {
                 try {
                     Class<?> avmClass =
                         Class.forName("android.hardware.AVMCamera");
-                    Constructor<?> constructor =
-                        avmClass.getDeclaredConstructor(int.class);
-                    constructor.setAccessible(true);
-                    candidate = constructor.newInstance(requestedCameraId);
-
-                    Method mOpen = avmClass.getDeclaredMethod("open");
-                    mOpen.setAccessible(true);
-                    if (!(boolean) mOpen.invoke(candidate)) {
-                        throw new RuntimeException(
-                            "AVMCamera.open() returned false (id="
-                                + requestedCameraId + ")");
-                    }
+                    candidate = openLegacyAvmCameraInstance(
+                        avmClass, requestedCameraId);
 
                     AvmCameraHelper.setCameraFps(candidate, requestedFps);
 
@@ -4537,6 +4527,43 @@ public class PanoramicCameraGpu {
                 + "fall back to 360 front: " + t.getMessage());
             windshieldOpenFailed = true;
             stopWindshieldCameraOnGlThread();
+        }
+    }
+
+    /**
+     * 打开一台传统 AVMCamera 实例：先试 {@code AVMCamera(int)} 构造器 +
+     * 实例 {@code open()}，构造器缺失时回退到静态工厂 {@code open(int)}。
+     *
+     * <p>豹5（SM7325，DiLink5.0 标识）固件移除了 int 构造器，只保留静态
+     * 工厂；主全景路径自带该回退（startCameraViaAvmReflection），而风挡
+     * 路径原先只走构造器，在这类固件上必然 NoSuchMethodException 失败。
+     */
+    private Object openLegacyAvmCameraInstance(Class<?> avmClass, int cameraId)
+            throws Exception {
+        try {
+            Constructor<?> constructor =
+                avmClass.getDeclaredConstructor(int.class);
+            constructor.setAccessible(true);
+            Object camera = constructor.newInstance(cameraId);
+
+            Method mOpen = avmClass.getDeclaredMethod("open");
+            mOpen.setAccessible(true);
+            if (!(boolean) mOpen.invoke(camera)) {
+                throw new RuntimeException(
+                    "AVMCamera.open() returned false (id=" + cameraId + ")");
+            }
+            return camera;
+        } catch (NoSuchMethodException e) {
+            logger.info("AVMCamera(int) constructor not found — trying "
+                + "static factory (id=" + cameraId + ")");
+            Method mStaticOpen = avmClass.getDeclaredMethod("open", int.class);
+            mStaticOpen.setAccessible(true);
+            Object camera = mStaticOpen.invoke(null, cameraId);
+            if (camera == null) {
+                throw new RuntimeException(
+                    "AVMCamera.open(" + cameraId + ") returned null");
+            }
+            return camera;
         }
     }
 

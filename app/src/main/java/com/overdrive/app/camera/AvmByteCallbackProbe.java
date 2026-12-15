@@ -269,25 +269,43 @@ public final class AvmByteCallbackProbe {
 
         try {
             long t0 = System.currentTimeMillis();
-            Constructor<?> ctor = avmClass.getDeclaredConstructor(int.class);
-            ctor.setAccessible(true);
-            cameraObj = ctor.newInstance(result.cameraId);
-            logger.info("  ctor(cam=" + result.cameraId + ") done in "
-                + (System.currentTimeMillis() - t0) + "ms");
+            Method mOpen = null;
+            try {
+                Constructor<?> ctor = avmClass.getDeclaredConstructor(int.class);
+                ctor.setAccessible(true);
+                cameraObj = ctor.newInstance(result.cameraId);
+                logger.info("  ctor(cam=" + result.cameraId + ") done in "
+                    + (System.currentTimeMillis() - t0) + "ms");
+                mOpen = avmClass.getDeclaredMethod("open");
+                mOpen.setAccessible(true);
+            } catch (NoSuchMethodException e) {
+                // 豹5 等固件移除了 int 构造器，只有静态工厂 open(int)
+                cameraObj = null;
+                Method mStaticOpen = avmClass.getDeclaredMethod("open", int.class);
+                mStaticOpen.setAccessible(true);
+                cameraObj = mStaticOpen.invoke(null, result.cameraId);
+                if (cameraObj == null) {
+                    result.error = "AVMCamera.open(id) factory returned null";
+                    logger.warn("  factory open(cam=" + result.cameraId + ") returned null");
+                    return;
+                }
+                logger.info("  static factory open(cam=" + result.cameraId
+                    + ") done in " + (System.currentTimeMillis() - t0) + "ms");
+            }
 
-            long t1 = System.currentTimeMillis();
-            Method mOpen = avmClass.getDeclaredMethod("open");
-            mOpen.setAccessible(true);
-            Object openResult = mOpen.invoke(cameraObj);
-            long openMs = System.currentTimeMillis() - t1;
-            if (openResult instanceof Boolean && !(Boolean) openResult) {
-                result.error = "AVMCamera.open() returned false";
-                logger.warn("  open(cam=" + result.cameraId + ") returned false in " + openMs + "ms");
-                return;
+            if (mOpen != null) {
+                long t1 = System.currentTimeMillis();
+                Object openResult = mOpen.invoke(cameraObj);
+                long openMs = System.currentTimeMillis() - t1;
+                if (openResult instanceof Boolean && !(Boolean) openResult) {
+                    result.error = "AVMCamera.open() returned false";
+                    logger.warn("  open(cam=" + result.cameraId + ") returned false in " + openMs + "ms");
+                    return;
+                }
+                logger.info("  open(cam=" + result.cameraId + ") returned " + openResult
+                    + " in " + openMs + "ms");
             }
             result.opened = true;
-            logger.info("  open(cam=" + result.cameraId + ") returned " + openResult
-                + " in " + openMs + "ms");
 
             Object proxy = Proxy.newProxyInstance(
                 previewCallbackIface.getClassLoader(),

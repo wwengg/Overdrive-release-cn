@@ -10105,20 +10105,41 @@ public class CameraDaemon {
             log("WARN: BmmCamera scan failed: " + e.getMessage());
         }
 
-        // Probe AVMCamera IDs 0-5 to find which cameras exist on this device
+        // Probe AVMCamera IDs 0-5 to find which cameras exist on this device.
+        // 构造器缺失的固件（如豹5 SM7325，只保留静态工厂 open(int)）也要能扫，
+        // 否则 onboarding 摄像头配对在这类车机上扫不出任何相机。
         try {
             Class<?> avmClass = Class.forName("android.hardware.AVMCamera");
-            java.lang.reflect.Constructor<?> ctor = avmClass.getDeclaredConstructor(int.class);
-            ctor.setAccessible(true);
-            java.lang.reflect.Method mOpen = avmClass.getDeclaredMethod("open");
-            mOpen.setAccessible(true);
+            java.lang.reflect.Constructor<?> ctor = null;
+            java.lang.reflect.Method mOpen = null;
+            java.lang.reflect.Method mStaticOpen = null;
+            try {
+                ctor = avmClass.getDeclaredConstructor(int.class);
+                ctor.setAccessible(true);
+                mOpen = avmClass.getDeclaredMethod("open");
+                mOpen.setAccessible(true);
+            } catch (NoSuchMethodException e) {
+                mStaticOpen = avmClass.getDeclaredMethod("open", int.class);
+                mStaticOpen.setAccessible(true);
+            }
             java.lang.reflect.Method mClose = avmClass.getDeclaredMethod("close");
             mClose.setAccessible(true);
 
             for (int id = 0; id <= 5; id++) {
                 try {
-                    Object cam = ctor.newInstance(id);
-                    boolean opened = (boolean) mOpen.invoke(cam);
+                    Object cam;
+                    boolean opened;
+                    if (ctor != null) {
+                        cam = ctor.newInstance(id);
+                        opened = (boolean) mOpen.invoke(cam);
+                    } else {
+                        cam = mStaticOpen.invoke(null, id);
+                        if (cam == null) {
+                            log("AVMCamera ID " + id + ": factory returned null");
+                            continue;
+                        }
+                        opened = true;
+                    }
                     if (opened) {
                         log("AVMCamera ID " + id + ": AVAILABLE");
                         mClose.invoke(cam);
